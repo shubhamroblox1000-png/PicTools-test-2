@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PicTools — C++ &amp; WebAssembly Image Studio</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">PT</div>
+        <div>
+          <span class="brand-name">PicTools</span>
+          <span class="brand-tag">C++17 + WebAssembly</span>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" role="tablist" aria-label="PicTools features">
+        <button class="tab-btn active" role="tab" aria-selected="true" data-tab="passport">Passport Photo</button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-tab="editor">Edit Image</button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-tab="bgremove">Background Remover</button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-tab="compress">Reduce Size</button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-tab="pdf">Image to PDF</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <div class="privacy-banner" role="note">
+      <span class="privacy-dot" aria-hidden="true"></span>
+      <span>
+        <strong>100% Private &amp; Browser-Only:</strong> All image processing, compression, and PDF creation run locally in your browser using compiled C++17 WebAssembly. No photo is ever uploaded to any server, and nothing is stored.
+      </span>
+    </div>
+
+    <div id="wasmStatus" class="status-pill status-loading">
+      <span class="spinner-sm" aria-hidden="true"></span>
+      <span>Loading C++ WebAssembly engine...</span>
+    </div>
+
+    <div id="errorBanner" class="error-banner hidden" role="alert">
+      <span id="errorText"></span>
+      <button id="errorClose" class="icon-close" type="button" aria-label="Dismiss error">&times;</button>
+    </div>
+
+    <!-- ================================================================
+         TAB 1: PASSPORT PHOTO MAKER
+         ================================================================ -->
+    <section id="tab-passport" class="tab-panel active" role="tabpanel">
+      <div class="panel-header">
+        <h1>Passport Size Photo Maker</h1>
+        <p>Crop, resize to 300 DPI print standards, apply background padding, and generate printable 4&times;6&Prime; or A4 sheets.</p>
+      </div>
+
+      <div class="workspace-grid">
+        <div class="card controls-card">
+          <div class="dropzone" id="ppDropzone" tabindex="0">
+            <input type="file" id="ppFileInput" accept="image/jpeg,image/png,.jpg,.jpeg,.png" hidden />
+            <div class="dropzone-icon">&#128247;</div>
+            <p class="dropzone-title">Drop JPG or PNG here, or <span>browse</span></p>
+            <p class="dropzone-hint">Max 20 MB &bull; EXIF orientation auto-corrected</p>
+          </div>
+
+          <div id="ppMeta" class="file-meta hidden"></div>
+
+          <div class="form-group">
+            <label for="ppPreset">Photo Size Preset (300 DPI)</label>
+            <select id="ppPreset">
+              <option value="0">India Passport — 35 &times; 45 mm (413 &times; 531 px)</option>
+              <option value="1">US Passport — 2 &times; 2 inch / 51 &times; 51 mm (600 &times; 600 px)</option>
+              <option value="2">Custom Dimensions (mm)</option>
+            </select>
+          </div>
+
+          <div id="ppCustomDims" class="two-col hidden">
+            <div class="form-group">
+              <label for="ppCustomW">Width (mm)</label>
+              <input type="number" id="ppCustomW" min="10" max="300" step="0.5" value="35" />
+            </div>
+            <div class="form-group">
+              <label for="ppCustomH">Height (mm)</label>
+              <input type="number" id="ppCustomH" min="10" max="300" step="0.5" value="45" />
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label>Background / Border Color</label>
+            <div class="color-options" id="ppBgGroup">
+              <label class="color-chip">
+                <input type="radio" name="ppBg" value="white" checked />
+                <span class="swatch swatch-white"></span> White
+              </label>
+              <label class="color-chip">
+                <input type="radio" name="ppBg" value="blue" />
+                <span class="swatch swatch-blue"></span> Blue
+              </label>
+              <label class="color-chip">
+                <input type="radio" name="ppBg" value="red" />
+                <span class="swatch swatch-red"></span> Red
+              </label>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="ppSheetMode">Output Layout</label>
+            <select id="ppSheetMode">
+              <option value="0">Single Passport Photo (300 DPI)</option>
+              <option value="1">Print Sheet — 4 &times; 6 inch (multiple copies)</option>
+              <option value="2">Print Sheet — A4 Page (multiple copies)</option>
+            </select>
+          </div>
+
+          <div class="btn-row">
+            <button id="ppResetCropBtn" type="button" class="btn btn-secondary" disabled>Reset Crop</button>
+            <button id="ppGenerateBtn" type="button" class="btn btn-primary" disabled>Generate Passport Photo</button>
+          </div>
+        </div>
+
+        <div class="card preview-card">
+          <div class="preview-split">
+            <div>
+              <div class="preview-head">
+                <h2>1. Drag Crop Box</h2>
+                <span id="ppCropInfo" class="muted-text">Upload a photo to crop</span>
+              </div>
+              <div class="canvas-stage" id="ppStage">
+                <canvas id="ppCropCanvas"></canvas>
+                <div id="ppPlaceholder" class="empty-stage">Your photo and draggable crop box will appear here.</div>
+              </div>
+            </div>
+
+            <div>
+              <div class="preview-head">
+                <h2>2. 300 DPI Result</h2>
+                <span id="ppResultStats" class="muted-text"></span>
+              </div>
+              <div class="result-stage">
+                <img id="ppResultImg" class="hidden" alt="Generated passport photo preview" />
+                <div id="ppResultPlaceholder" class="empty-stage">Click "Generate Passport Photo" to render via C++.</div>
+              </div>
+              <div class="download-bar hidden" id="ppDownloadBar">
+                <span id="ppDownloadMeta"></span>
+                <a id="ppDownloadLink" class="btn btn-success" download="pictools-passport.jpg">Download JPEG</a>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         TAB 2: IMAGE EDITOR
+         ================================================================ -->
+    <section id="tab-editor" class="tab-panel" role="tabpanel">
+      <div class="panel-header">
+        <h1>Image Editor</h1>
+        <p>Rotate, flip, crop, resize, adjust tone, and apply pixel filters — computed live in C++ WebAssembly.</p>
+      </div>
+
+      <div class="workspace-grid">
+        <div class="card controls-card">
+          <div class="dropzone" id="edDropzone" tabindex="0">
+            <input type="file" id="edFileInput" accept="image/jpeg,image/png,.jpg,.jpeg,.png" hidden />
+            <div class="dropzone-icon">&#127912;</div>
+            <p class="dropzone-title">Drop JPG or PNG here, or <span>browse</span></p>
+            <p class="dropzone-hint">Max 20 MB &bull; Live C++ preview</p>
+          </div>
+
+          <div id="edMeta" class="file-meta hidden"></div>
+
+          <div class="control-section">
+            <h3>Rotate &amp; Flip</h3>
+            <div class="btn-grid-4">
+              <button type="button" class="btn btn-secondary ed-action" data-op="rotLeft" disabled>&#8634; 90&deg; L</button>
+              <button type="button" class="btn btn-secondary ed-action" data-op="rotRight" disabled>&#8635; 90&deg; R</button>
+              <button type="button" class="btn btn-secondary ed-action" data-op="flipH" disabled>&#8596; Flip H</button>
+              <button type="button" class="btn btn-secondary ed-action" data-op="flipV" disabled>&#8597; Flip V</button>
+            </div>
+            <div class="inline-row">
+              <label for="edCustomAngle">Angle (&deg;)</label>
+              <input type="number" id="edCustomAngle" min="-180" max="180" step="1" value="15" />
+              <button type="button" id="edApplyAngleBtn" class="btn btn-secondary" disabled>Apply</button>
+            </div>
+          </div>
+
+          <div class="control-section">
+            <h3>Crop</h3>
+            <div class="btn-row">
+              <button type="button" id="edToggleCropBtn" class="btn btn-secondary" disabled>Select Crop Area</button>
+              <button type="button" id="edApplyCropBtn" class="btn btn-primary hidden">Apply Crop</button>
+              <button type="button" id="edCancelCropBtn" class="btn btn-secondary hidden">Cancel</button>
+            </div>
+            <p id="edCropCoords" class="muted-text small-note">Click "Select Crop Area" and drag on the preview.</p>
+          </div>
+
+          <div class="control-section">
+            <h3>Resize</h3>
+            <div class="two-col">
+              <div class="form-group">
+                <label for="edResizeW">Width (px)</label>
+                <input type="number" id="edResizeW" min="1" max="10000" disabled />
+              </div>
+              <div class="form-group">
+                <label for="edResizeH">Height (px)</label>
+                <input type="number" id="edResizeH" min="1" max="10000" disabled />
+              </div>
+            </div>
+            <div class="inline-row space-between">
+              <label class="checkbox-label">
+                <input type="checkbox" id="edKeepAspect" checked /> Keep aspect ratio
+              </label>
+              <button type="button" id="edApplyResizeBtn" class="btn btn-secondary" disabled>Apply Resize</button>
+            </div>
+          </div>
+
+          <div class="control-section">
+            <h3>Color &amp; Light</h3>
+            <div class="slider-group">
+              <div class="slider-head"><label for="edBrightness">Brightness</label><span id="edBrightnessVal">0</span></div>
+              <input type="range" id="edBrightness" min="-100" max="100" value="0" disabled />
+            </div>
+            <div class="slider-group">
+              <div class="slider-head"><label for="edContrast">Contrast</label><span id="edContrastVal">0</span></div>
+              <input type="range" id="edContrast" min="-100" max="100" value="0" disabled />
+            </div>
+            <div class="slider-group">
+              <div class="slider-head"><label for="edSaturation">Saturation</label><span id="edSaturationVal">0</span></div>
+              <input type="range" id="edSaturation" min="-100" max="100" value="0" disabled />
+            </div>
+          </div>
+
+          <div class="control-section">
+            <h3>Filters</h3>
+            <div class="checkbox-row">
+              <label class="checkbox-label"><input type="checkbox" id="edGrayscale" disabled /> Grayscale</label>
+              <label class="checkbox-label"><input type="checkbox" id="edSepia" disabled /> Sepia</label>
+            </div>
+            <div class="slider-group">
+              <div class="slider-head"><label for="edBlur">Blur Radius</label><span id="edBlurVal">0</span></div>
+              <input type="range" id="edBlur" min="0" max="10" step="1" value="0" disabled />
+            </div>
+            <div class="slider-group">
+              <div class="slider-head"><label for="edSharpen">Sharpen</label><span id="edSharpenVal">0.0</span></div>
+              <input type="range" id="edSharpen" min="0" max="2" step="0.2" value="0" disabled />
+            </div>
+          </div>
+
+          <div class="control-section">
+            <div class="inline-row space-between">
+              <label for="edFormat">Export Format</label>
+              <select id="edFormat">
+                <option value="jpg">JPEG</option>
+                <option value="png">PNG (lossless)</option>
+              </select>
+            </div>
+            <div class="btn-row">
+              <button type="button" id="edUndoBtn" class="btn btn-secondary" disabled>Undo Step</button>
+              <button type="button" id="edResetBtn" class="btn btn-secondary" disabled>Reset All</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card preview-card">
+          <div class="preview-head">
+            <h2>Live C++ Preview</h2>
+            <span id="edLiveStats" class="muted-text">Upload an image to start editing</span>
+          </div>
+          <div class="canvas-stage editor-stage" id="edStage">
+            <canvas id="edPreviewCanvas"></canvas>
+            <div id="edPlaceholder" class="empty-stage">Upload a JPG or PNG to edit in real time via WebAssembly.</div>
+          </div>
+          <div class="download-bar hidden" id="edDownloadBar">
+            <span id="edDownloadMeta"></span>
+            <button type="button" id="edDownloadBtn" class="btn btn-success">Download Edited Image</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         TAB 3: IMAGE SIZE REDUCER
+         ================================================================ -->
+    <section id="tab-compress" class="tab-panel" role="tabpanel">
+      <div class="panel-header">
+        <h1>Image Size Reducer</h1>
+        <p>Compress any JPG or PNG to your exact target size in KB using C++ binary search on JPEG quality and adaptive resizing.</p>
+      </div>
+
+      <div class="workspace-grid">
+        <div class="card controls-card">
+          <div class="dropzone" id="cpDropzone" tabindex="0">
+            <input type="file" id="cpFileInput" accept="image/jpeg,image/png,.jpg,.jpeg,.png" hidden />
+            <div class="dropzone-icon">&#128230;</div>
+            <p class="dropzone-title">Drop JPG or PNG here, or <span>browse</span></p>
+            <p class="dropzone-hint">Max 20 MB</p>
+          </div>
+
+          <div id="cpMeta" class="file-meta hidden"></div>
+
+          <div class="form-group">
+            <label for="cpTargetKb">Target File Size (KB)</label>
+            <input type="number" id="cpTargetKb" min="1" max="20480" value="100" />
+            <div class="chip-row">
+              <button type="button" class="preset-chip" data-kb="20">20 KB</button>
+              <button type="button" class="preset-chip" data-kb="50">50 KB</button>
+              <button type="button" class="preset-chip" data-kb="100">100 KB</button>
+              <button type="button" class="preset-chip" data-kb="200">200 KB</button>
+              <button type="button" class="preset-chip" data-kb="500">500 KB</button>
+            </div>
+          </div>
+
+          <button type="button" id="cpCompressBtn" class="btn btn-primary full-width" disabled>Compress to Target KB</button>
+
+          <div id="cpStatsGrid" class="stats-grid hidden">
+            <div class="stat-box">
+              <span class="stat-label">Original Size</span>
+              <strong id="cpStatOrig">—</strong>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Compressed Size</span>
+              <strong id="cpStatNew">—</strong>
+            </div>
+            <div class="stat-box accent">
+              <span class="stat-label">Saved</span>
+              <strong id="cpStatSaved">—</strong>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">JPEG Quality</span>
+              <strong id="cpStatQuality">—</strong>
+            </div>
+          </div>
+        </div>
+
+        <div class="card preview-card">
+          <div class="preview-head">
+            <h2>Compressed Output Preview</h2>
+            <span id="cpDimsText" class="muted-text"></span>
+          </div>
+          <div class="result-stage">
+            <img id="cpResultImg" class="hidden" alt="Compressed image preview" />
+            <div id="cpPlaceholder" class="empty-stage">Upload an image and click "Compress to Target KB".</div>
+          </div>
+          <div class="download-bar hidden" id="cpDownloadBar">
+            <span id="cpDownloadMeta"></span>
+            <a id="cpDownloadLink" class="btn btn-success" download="pictools-compressed.jpg">Download Compressed JPEG</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         TAB 4: IMAGE TO PDF
+         ================================================================ -->
+    <section id="tab-pdf" class="tab-panel" role="tabpanel">
+      <div class="panel-header">
+        <h1>Image to PDF</h1>
+        <p>Merge one or multiple JPG/PNG images into a multi-page PDF built directly in C++ using DCTDecode and a custom xref table.</p>
+      </div>
+
+      <div class="workspace-grid">
+        <div class="card controls-card">
+          <div class="dropzone" id="pdfDropzone" tabindex="0">
+            <input type="file" id="pdfFileInput" accept="image/jpeg,image/png,.jpg,.jpeg,.png" multiple hidden />
+            <div class="dropzone-icon">&#128196;</div>
+            <p class="dropzone-title">Drop one or more images, or <span>browse</span></p>
+            <p class="dropzone-hint">JPG / PNG &bull; Max 20 MB per file &bull; Add more anytime</p>
+          </div>
+
+          <div class="form-group">
+            <label for="pdfPageSize">Page Size</label>
+            <select id="pdfPageSize">
+              <option value="a4">A4 (210 &times; 297 mm)</option>
+              <option value="letter">US Letter (8.5 &times; 11 in)</option>
+              <option value="fit">Fit to Image Size</option>
+            </select>
+          </div>
+
+          <div class="two-col">
+            <div class="form-group">
+              <label for="pdfOrientation">Orientation</label>
+              <select id="pdfOrientation">
+                <option value="portrait">Portrait</option>
+                <option value="landscape">Landscape</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="pdfMargin">Margin (mm)</label>
+              <input type="number" id="pdfMargin" min="0" max="50" step="1" value="10" />
+            </div>
+          </div>
+
+          <div class="btn-row">
+            <button type="button" id="pdfClearBtn" class="btn btn-secondary" disabled>Clear All</button>
+            <button type="button" id="pdfGenerateBtn" class="btn btn-primary" disabled>Merge &amp; Create PDF</button>
+          </div>
+        </div>
+
+        <div class="card preview-card">
+          <div class="preview-head">
+            <h2>Pages Order (<span id="pdfCount">0</span>)</h2>
+            <span id="pdfTotalInputSize" class="muted-text"></span>
+          </div>
+
+          <ul id="pdfPageList" class="pdf-page-list">
+            <li class="empty-stage">Add images to arrange your PDF pages. Use &uarr; / &darr; to reorder.</li>
+          </ul>
+
+          <div id="pdfPreviewWrap" class="pdf-preview-wrap hidden">
+            <div class="preview-head">
+              <h2>Generated PDF</h2>
+              <span id="pdfResultMeta" class="muted-text"></span>
+            </div>
+            <iframe id="pdfPreviewFrame" title="Generated PDF preview"></iframe>
+          </div>
+
+          <div class="download-bar hidden" id="pdfDownloadBar">
+            <span id="pdfDownloadMeta"></span>
+            <a id="pdfDownloadLink" class="btn btn-success" download="pictools-document.pdf">Download PDF</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         TAB 5: BACKGROUND REMOVER
+         ================================================================ -->
+    <section id="tab-bgremove" class="tab-panel" role="tabpanel">
+      <div class="panel-header">
+        <h1>Background Remover</h1>
+        <p>Automatically isolate subjects in C++ using edge/corner sampling, GrabCut-style segmentation, morphological speck cleanup, and alpha matting.</p>
+      </div>
+
+      <div class="workspace-grid">
+        <div class="card controls-card">
+          <div class="dropzone" id="bgDropzone" tabindex="0">
+            <input type="file" id="bgFileInput" accept="image/jpeg,image/png,.jpg,.jpeg,.png" hidden />
+            <div class="dropzone-icon">&#9986;&#65039;</div>
+            <p class="dropzone-title">Drop JPG or PNG here, or <span>browse</span></p>
+            <p class="dropzone-hint">Max 20 MB &bull; Outputs transparent or solid PNG</p>
+          </div>
+
+          <button type="button" id="bgUploadBtn" class="btn btn-secondary full-width" style="margin-bottom: 14px;">Upload Photo</button>
+
+          <div id="bgMeta" class="file-meta hidden"></div>
+
+          <div class="control-section">
+            <h3>Segmentation &amp; Refinement</h3>
+            <div class="slider-group">
+              <div class="slider-head">
+                <label for="bgSensitivity">Sensitivity</label>
+                <span id="bgSensitivityVal">50</span>
+              </div>
+              <input type="range" id="bgSensitivity" min="0" max="100" step="1" value="50" disabled />
+              <p class="muted-text small-note">Controls ML person mask threshold (higher cuts closer to edges).</p>
+            </div>
+            <div class="slider-group">
+              <div class="slider-head">
+                <label for="bgRefine">Refine (Background Tolerance)</label>
+                <span id="bgRefineVal">50</span>
+              </div>
+              <input type="range" id="bgRefine" min="0" max="100" step="1" value="50" disabled />
+              <p class="muted-text small-note">Tunes C++ Lab shadow tolerance &amp; border refinement strength.</p>
+            </div>
+          </div>
+
+          <div class="control-section">
+            <h3>Background Fill</h3>
+            <div class="color-options" id="bgFillGroup">
+              <label class="color-chip">
+                <input type="radio" name="bgFill" value="transparent" checked />
+                <span class="swatch swatch-transparent"></span> Transparent
+              </label>
+              <label class="color-chip">
+                <input type="radio" name="bgFill" value="white" />
+                <span class="swatch swatch-white"></span> White
+              </label>
+              <label class="color-chip">
+                <input type="radio" name="bgFill" value="blue" />
+                <span class="swatch swatch-blue"></span> Blue
+              </label>
+              <label class="color-chip">
+                <input type="radio" name="bgFill" value="red" />
+                <span class="swatch swatch-red"></span> Red
+              </label>
+              <label class="color-chip">
+                <input type="radio" name="bgFill" value="custom" />
+                <input type="color" id="bgCustomHex" value="#dbeafe" title="Pick custom solid background color" />
+                Custom
+              </label>
+            </div>
+          </div>
+
+          <div class="btn-row" style="margin-top: 16px;">
+            <button type="button" id="bgRunBtn" class="btn btn-primary full-width" disabled>Remove Background</button>
+          </div>
+        </div>
+
+        <div class="card preview-card">
+          <div class="preview-split">
+            <div>
+              <div class="preview-head">
+                <h2>Original Photo</h2>
+                <span id="bgOrigDims" class="muted-text"></span>
+              </div>
+              <div class="result-stage">
+                <img id="bgOrigImg" class="hidden" alt="Original uploaded photo" />
+                <div id="bgOrigPlaceholder" class="empty-stage">Upload a photo to see the original here.</div>
+              </div>
+            </div>
+
+            <div>
+              <div class="preview-head">
+                <h2>Result (PNG)</h2>
+                <span id="bgResultStats" class="muted-text"></span>
+              </div>
+              <div class="result-stage checkerboard-stage">
+                <img id="bgResultImg" class="hidden" alt="Background removed PNG result" />
+                <div id="bgResultPlaceholder" class="empty-stage">Background-removed result will appear on this checkerboard.</div>
+              </div>
+              <div class="download-bar hidden" id="bgDownloadBar">
+                <span id="bgDownloadMeta"></span>
+                <a id="bgDownloadLink" class="btn btn-success" download="pictools-bg-removed.png">Download PNG</a>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="loadingOverlay" class="loading-overlay hidden" aria-live="polite">
+    <div class="loading-box">
+      <div class="spinner-lg" aria-hidden="true"></div>
+      <p id="loadingText">Processing in C++ WebAssembly...</p>
+    </div>
+  </div>
+
+  <footer class="footer">
+    <div class="container">
+      PicTools &bull; Built with C++17, Emscripten WebAssembly, stb_image, and vanilla HTML/CSS/JS. Zero server uploads.
+    </div>
+  </footer>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
